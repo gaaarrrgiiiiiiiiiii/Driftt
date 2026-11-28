@@ -21,7 +21,9 @@ export default function SinceYouLeft({ eventCount, onMarkSeen, loading }) {
             {getGreeting()}, {userName.toUpperCase()}
           </span>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
-            {eventCount} meaningful {eventCount === 1 ? "change" : "changes"}
+            {eventCount == null
+              ? (loading ? "Checking for meaningful changes…" : "Meaningful changes unavailable")
+              : `${eventCount} meaningful ${eventCount === 1 ? "change" : "changes"}`}
           </h1>
           <div className="flex items-center gap-1.5 text-xs text-[#8a8a8a] mt-2">
             <ScheduleIcon sx={{ fontSize: 14, color: "#666666" }} />

@@ -180,7 +180,7 @@ export default function Feed({ activeWatchlist, market }) {
                 <span className="text-[10px] font-mono uppercase tracking-wider font-semibold">Changes</span>
                 <ShowChartIcon sx={{ fontSize: 16, color: "#8a8a8a" }} />
               </div>
-              <span className="text-2xl font-bold font-mono text-white block">{events.length}</span>
+              <span className="text-2xl font-bold font-mono text-white block">{unseenCount == null ? "—" : events.length}</span>
               <span className="text-[11px] text-[#666666] mt-1 block">Exceeding {sensitivity} threshold</span>
             </div>
 

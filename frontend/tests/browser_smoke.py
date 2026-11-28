@@ -31,7 +31,7 @@ def main():
         expect(page.get_by_role("heading", name="Driftt")).to_be_visible()
         page.get_by_role("button", name="One-Click Demo Login").click()
         expect(page.get_by_text("Waiting for the sign-in server.", exact=False)).to_be_visible()
-        expect(page.get_by_role("heading", name=re.compile(r"\bmeaningful changes?\b"))).to_be_visible()
+        expect(page.get_by_role("heading", name=re.compile(r"^\d+ meaningful changes?$"))).to_be_visible()
         assert demo_attempts == 2
 
         page.goto(urljoin(base_url, "watchlist"))

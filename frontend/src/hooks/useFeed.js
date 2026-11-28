@@ -69,7 +69,7 @@ export function useFeed(watchlistId, sensitivity = "balanced", range = "today") 
 
   return {
     events: data?.events ?? [],
-    unseenCount: data?.unseen_count ?? 0,
+    unseenCount: data?.unseen_count ?? null,
     loading: Boolean(watchlistId) && (busyScope === scope || (!data && failure?.scope !== scope)),
     marking: markingScope === scope,
     error: failure?.scope === scope ? failure.message : null,
