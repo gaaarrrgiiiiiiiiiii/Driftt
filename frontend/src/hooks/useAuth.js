@@ -3,6 +3,33 @@ import api from "../api/client";
 
 const AuthContext = createContext(null);
 const AUTH_TIMEOUT_MS = 85_000;
+const DEMO_ATTEMPT_TIMEOUT_MS = 15_000;
+const DEMO_RETRY_DELAY_MS = 1_500;
+
+function validateAuthResponse(data) {
+  if (typeof data?.access_token !== "string" || !data.access_token || typeof data.user_name !== "string") {
+    throw new Error("Sign-in response is not ready");
+  }
+  return data;
+}
+
+async function requestDemoSession() {
+  const deadline = Date.now() + AUTH_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    try {
+      const { data } = await api.post("/auth/demo-login", undefined, {
+        timeout: Math.min(DEMO_ATTEMPT_TIMEOUT_MS, deadline - Date.now()),
+      });
+      return validateAuthResponse(data);
+    } catch (error) {
+      const status = error.response?.status;
+      if (status && status < 500 && status !== 429) throw error;
+      const delay = Math.min(DEMO_RETRY_DELAY_MS, deadline - Date.now());
+      if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
+    }
+  }
+  throw Object.assign(new Error("The sign-in server is still starting"), { code: "ETIMEDOUT" });
+}
 
 function authErrorMessage(error, fallback) {
   if (error.code === "ECONNABORTED" || error.code === "ETIMEDOUT") {
@@ -39,6 +66,7 @@ export function AuthProvider({ children }) {
   }, []);
 
   const saveAuth = (data) => {
+    validateAuthResponse(data);
     localStorage.setItem("driftt_token", data.access_token);
     localStorage.setItem("driftt_user", data.user_name);
     setToken(data.access_token);
@@ -82,9 +110,9 @@ export function AuthProvider({ children }) {
     setLoading(true);
     setError(null);
     try {
-      const res = await api.post("/auth/demo-login", undefined, { timeout: AUTH_TIMEOUT_MS });
-      saveAuth(res.data);
-      return res.data;
+      const data = await requestDemoSession();
+      saveAuth(data);
+      return data;
     } catch (err) {
       const msg = authErrorMessage(err, "Demo login failed");
       setError(msg);

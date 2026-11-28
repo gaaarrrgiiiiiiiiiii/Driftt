@@ -16,10 +16,23 @@ def main():
         ready = context.request.get("/api/health/ready")
         assert ready.ok and ready.json()["database"] == "ok"
         page = context.new_page()
+        demo_attempts = 0
+
+        def cold_start_once(route):
+            nonlocal demo_attempts
+            demo_attempts += 1
+            if demo_attempts == 1:
+                route.fulfill(status=503, content_type="text/html", body="Starting Driftt")
+            else:
+                route.continue_()
+
+        page.route("**/api/auth/demo-login", cold_start_once)
         page.goto(urljoin(base_url, "login"))
         expect(page.get_by_role("heading", name="Driftt")).to_be_visible()
         page.get_by_role("button", name="One-Click Demo Login").click()
+        expect(page.get_by_text("Waiting for the sign-in server.", exact=False)).to_be_visible()
         expect(page.get_by_role("heading", name=re.compile(r"\bmeaningful changes?\b"))).to_be_visible()
+        assert demo_attempts == 2
 
         page.goto(urljoin(base_url, "watchlist"))
         expect(page.get_by_role("heading", name="Portfolio performance")).to_be_visible()
