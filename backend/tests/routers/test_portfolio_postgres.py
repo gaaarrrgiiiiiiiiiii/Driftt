@@ -159,7 +159,10 @@ async def test_demo_sessions_keep_independent_seen_cursors():
                 demo = Watchlist(user_id=user_id, name="Demo test")
                 db.add(demo)
                 await db.flush()
-                db.add(WatchlistItem(watchlist_id=demo.id, symbol="DEMOQA.NS"))
+                db.add_all([
+                    WatchlistItem(watchlist_id=demo.id, symbol=symbol)
+                    for symbol in ("DEMOQA.NS", "HDFCBANK.NS", "IRCTC.NS", "RELIANCE.NS")
+                ])
                 db.add(Event(
                     symbol="DEMOQA.NS", watchlist_id=demo.id, event_type="price_spike",
                     price_at_event=120, materiality_score=90, occurred_at=datetime.now(timezone.utc),
@@ -173,5 +176,14 @@ async def test_demo_sessions_keep_independent_seen_cursors():
             assert (await client.get(url, headers=tokens[0])).json()["unseen_count"] == 0
             assert (await client.get(url, headers=tokens[1])).json()["unseen_count"] == 1
             assert (await client.post("/watchlist/", headers=tokens[0], json={"name": "Shared edit"})).status_code == 403
+            portfolio = (await client.get("/portfolio/", headers=tokens[0])).json()
+            assert portfolio == (await client.get("/portfolio/", headers=tokens[1])).json()
+            assert portfolio["demo"] is True
+            holdings = {item["symbol"]: item for item in portfolio["positions"]}
+            assert {"HDFCBANK.NS", "IRCTC.NS", "RELIANCE.NS"} <= holdings.keys()
+            assert "DEMOQA.NS" not in holdings
+            assert holdings["IRCTC.NS"]["history"][-1]["profit_loss"] == 600
+            assert portfolio["total_invested"] == sum(item["invested"] for item in holdings.values())
+            assert portfolio["profit_loss"] == sum(item["profit_loss"] for item in holdings.values())
         finally:
             await engine.dispose()

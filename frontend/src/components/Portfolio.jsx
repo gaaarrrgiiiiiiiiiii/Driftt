@@ -7,19 +7,6 @@ const money = (value) => value == null ? "—" : currency.format(value);
 const marketTime = new Intl.DateTimeFormat("en-IN", {
   dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata",
 });
-const sample = {
-  symbol: "Example holding",
-  invested: 10000,
-  market_value: 10380,
-  profit_loss: 380,
-  return_pct: 3.8,
-  history: [
-    { date: "Day 1", profit_loss: 0 },
-    { date: "Day 2", profit_loss: -120 },
-    { date: "Day 3", profit_loss: 185 },
-    { date: "Day 4", profit_loss: 380 },
-  ],
-};
 
 export default function Portfolio({ data, error, onRetry }) {
   const [selected, setSelected] = useState("");
@@ -31,10 +18,9 @@ export default function Portfolio({ data, error, onRetry }) {
     setRemoveError("");
   }, [selected]);
   const demo = data?.demo;
-  const positions = demo ? [sample] : data?.positions || [];
+  const positions = data?.positions ?? [];
   const position = positions.find((item) => item.symbol === selected) || positions[0];
-  const totals = demo ? sample : data;
-  const covered = demo ? 1 : data?.priced_count ?? 0;
+  const covered = data?.priced_count ?? 0;
 
   async function remove() {
     setRemoving(true);
@@ -60,18 +46,20 @@ export default function Portfolio({ data, error, onRetry }) {
         </p>
       ) : !data && <p role="status" className="text-sm text-[#aaa]">Loading holdings…</p>}
       {data && positions.length === 0 && (
-        <p className="text-sm text-[#aaa]">Enter an investment when adding a ticker to start tracking it.</p>
+        <p className="text-sm text-[#aaa]">
+          {demo ? "No sample holdings are available yet." : "Enter an investment when adding a ticker to start tracking it."}
+        </p>
       )}
       {position && (
         <>
-          {demo && <p className="text-sm text-[#aaa]">Illustrative demo with sample prices. Sign in to a personal account to track your holdings.</p>}
-          {!demo && (
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              <Metric label="Total invested" value={totals.total_invested} />
-              <Metric label="Market value of priced holdings" value={totals.market_value} />
-              <Metric label="Unrealized P&L on priced holdings" value={totals.profit_loss} signed />
-            </div>
-          )}
+          <p className="text-sm text-[#aaa]">
+            {demo ? "Illustrative demo with sample prices and investments." : "Totals include tickers with a saved investment."}
+          </p>
+          <div role="group" aria-label="Portfolio totals" className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <Metric label="Total invested" value={data.total_invested} />
+            <Metric label="Market value of priced holdings" value={data.market_value} />
+            <Metric label="Unrealized P&L on priced holdings" value={data.profit_loss} signed />
+          </div>
           {!demo && covered < positions.length && (
             <p className="text-sm text-amber-300">Prices available for {covered} of {positions.length} holdings.</p>
           )}
@@ -83,7 +71,7 @@ export default function Portfolio({ data, error, onRetry }) {
               {positions.map((item) => <option key={item.symbol} value={item.symbol}>{item.symbol.replace(/\.NS$/, "")}</option>)}
             </select>
           </label>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div role="group" aria-label="Selected holding" className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <Metric label="Invested" value={position.invested} />
             <Metric label="Market value" value={position.market_value} />
             <Metric label={position.return_pct == null ? "Unrealized P&L" : `Unrealized P&L (${position.return_pct}%)`}
