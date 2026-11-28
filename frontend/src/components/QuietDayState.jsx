@@ -3,7 +3,8 @@ import HistoryToggleOffIcon from "@mui/icons-material/HistoryToggleOff";
 import TuneIcon from "@mui/icons-material/Tune";
 
 export default function QuietDayState({
-  watchedCount = 5,
+  watchedCount = 0,
+  unseenCount = 0,
   watchlistName = "Watchlist",
   sensitivity = "balanced",
   onResetSeen,
@@ -21,7 +22,9 @@ export default function QuietDayState({
       </h3>
 
       <p className="text-xs text-[#8a8a8a] max-w-md mx-auto mb-2 leading-relaxed">
-        Quiet day — nothing crossed your thresholds today.
+        {unseenCount > 0
+          ? "Unseen changes are available outside the selected date range."
+          : "No unseen changes match the selected filters."}
       </p>
       <p className="text-[11px] text-[#666666] max-w-md mx-auto mb-6 leading-relaxed">
         Monitoring <span className="text-[#a0a0a0] font-medium">{watchedCount} stocks</span> in{" "}
@@ -36,7 +39,7 @@ export default function QuietDayState({
             className="text-xs px-4 py-2 rounded-xl bg-[#171717] hover:bg-[#222222] text-[#32d583] transition border border-[#2a2a2a] font-semibold inline-flex items-center gap-1.5"
           >
             <HistoryToggleOffIcon sx={{ fontSize: 15 }} />
-            <span>Replay All Events</span>
+            <span>Reset seen history</span>
           </button>
         )}
         {sensitivity !== "chattery" && onLowerThreshold && (

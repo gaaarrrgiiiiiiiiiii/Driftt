@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import api from "../api/client";
 import { formatIST, getISTDateString } from "../utils/time";
 import EventRow from "../components/EventRow";
@@ -7,36 +7,60 @@ import FastRewindIcon from "@mui/icons-material/FastRewind";
 import FastForwardIcon from "@mui/icons-material/FastForward";
 import HistoryToggleOffIcon from "@mui/icons-material/HistoryToggleOff";
 import LayersIcon from "@mui/icons-material/Layers";
-import ShowChartIcon from "@mui/icons-material/ShowChart";
 
 export default function Replay({ activeWatchlist }) {
+  return <ReplayHistory key={activeWatchlist?.id} activeWatchlist={activeWatchlist} />;
+}
+
+function ReplayHistory({ activeWatchlist }) {
   const [events, setEvents] = useState([]);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [selectedDay, setSelectedDay] = useState(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(Boolean(activeWatchlist?.id));
+  const [error, setError] = useState(null);
+  const [nextToSeq, setNextToSeq] = useState(null);
+  const request = useRef(null);
+  const watchlistId = activeWatchlist?.id;
 
-  useEffect(() => {
-    if (!activeWatchlist?.id) return;
-    const loadEvents = async () => {
-      setLoading(true);
-      try {
-        const res = await api.get(`/replay/${activeWatchlist.id}?from_seq=0`);
-        const evs = res.data.events || [];
-        setEvents(evs);
-        if (evs.length > 0) {
-          setCurrentIndex(evs.length - 1);
-          // Auto-filter to the most recent day so users see only that day by default
-          const mostRecentDate = getISTDateString(evs[evs.length - 1].occurred_at);
-          if (mostRecentDate) setSelectedDay(mostRecentDate);
-        }
-      } catch (err) {
-        console.error("Failed to load timeline replay", err);
-      } finally {
+  const loadPage = useCallback(async (toSeq = null) => {
+    if (!watchlistId || request.current) return;
+    const controller = new AbortController();
+    request.current = controller;
+    setLoading(true);
+    setError(null);
+    try {
+      const params = toSeq === null ? { latest: true } : { latest: true, to_seq: toSeq };
+      const { data } = await api.get(`/replay/${watchlistId}`, {
+        params, signal: controller.signal,
+      });
+      if (controller.signal.aborted) return;
+      const page = data.events || [];
+      setNextToSeq(data.next_to_seq ?? null);
+      if (toSeq === null) {
+        setEvents(page);
+        setCurrentIndex(Math.max(0, page.length - 1));
+        setSelectedDay(page.length ? getISTDateString(page.at(-1).occurred_at) : null);
+      } else {
+        setEvents((previous) => [...page, ...previous]);
+        setCurrentIndex((previous) => previous + page.length);
+      }
+    } catch {
+      if (!controller.signal.aborted) setError("Could not load timeline events.");
+    } finally {
+      if (request.current === controller) {
+        request.current = null;
         setLoading(false);
       }
+    }
+  }, [watchlistId]);
+
+  useEffect(() => {
+    loadPage();
+    return () => {
+      request.current?.abort();
+      request.current = null;
     };
-    loadEvents();
-  }, [activeWatchlist]);
+  }, [loadPage]);
 
   const eventDates = Array.from(
     new Set(events.map((ev) => getISTDateString(ev.occurred_at)).filter(Boolean))
@@ -68,31 +92,14 @@ export default function Replay({ activeWatchlist }) {
     }
   };
 
-  const handleJumpToDate = (dateStr) => {
-    // Also activate the day filter so only that day's events are shown (not cumulative)
-    setSelectedDay(dateStr);
-    let targetIdx = -1;
-    for (let i = events.length - 1; i >= 0; i--) {
-      if (getISTDateString(events[i].occurred_at) === dateStr) {
-        targetIdx = i;
-        break;
-      }
-    }
-    if (targetIdx !== -1) {
-      setCurrentIndex(targetIdx);
-    }
-  };
-
   const visibleEvents = events.slice(0, currentIndex + 1);
 
-  // If calendar day filter is active, show only that day's events;
-  // otherwise show cumulative events up to the selected horizon
+  // The day filter applies to the selected horizon.
   const displayedEvents = selectedDay
-    ? events.filter((ev) => getISTDateString(ev.occurred_at) === selectedDay)
+    ? visibleEvents.filter((ev) => getISTDateString(ev.occurred_at) === selectedDay)
     : visibleEvents;
 
   // Aggregate stats based on currently displayed events
-  const totalValue = displayedEvents.reduce((acc, ev) => acc + Number(ev.price_at_event), 0);
   const avgScore = displayedEvents.length
     ? Math.round(displayedEvents.reduce((acc, ev) => acc + Number(ev.materiality_score), 0) / displayedEvents.length)
     : 0;
@@ -111,16 +118,24 @@ export default function Replay({ activeWatchlist }) {
           Market Timeline Replay
         </h1>
         <p className="text-xs text-[#8a8a8a] mt-1">
-          Reconstruct the exact market feed and watchlist state at any previous tick.
+          Browse recorded events for the current watchlist symbols.
         </p>
       </div>
 
-      {loading ? (
+      {error && (
+        <div className="mb-4 flex items-center gap-3 text-sm text-[#f87171]" role="alert">
+          {error}
+          {events.length === 0 && (
+            <button type="button" onClick={() => loadPage()} className="underline">Retry</button>
+          )}
+        </div>
+      )}
+      {loading && events.length === 0 ? (
         <div className="text-center py-20 text-[#8a8a8a]">
           <div className="animate-spin w-6 h-6 border-2 border-[#32d583] border-t-transparent rounded-full mx-auto mb-3" />
           <p className="text-xs font-mono">Loading chronological event history...</p>
         </div>
-      ) : events.length === 0 ? (
+      ) : events.length === 0 ? !error && (
         <div className="bg-[#0d0d0d] border border-[#1f1f1f] rounded-2xl p-12 text-center my-6">
           <p className="text-xs font-mono text-[#8a8a8a]">
             No recorded events found for {activeWatchlist?.name || "this watchlist"}.
@@ -128,6 +143,19 @@ export default function Replay({ activeWatchlist }) {
         </div>
       ) : (
         <>
+          {nextToSeq !== null && (
+            <div className="mb-4 flex items-center gap-3 text-xs text-[#8a8a8a]">
+              <span>{events.length} events loaded</span>
+              <button
+                type="button"
+                onClick={() => loadPage(nextToSeq)}
+                disabled={loading}
+                className="rounded-lg border border-[#262626] px-3 py-2 text-white disabled:opacity-40"
+              >
+                {loading ? "Loading older events…" : "Load older events"}
+              </button>
+            </div>
+          )}
           {/* Bento Controller Block */}
           <div className="bg-[#0d0d0d] border border-[#1f1f1f] rounded-2xl p-6 mb-8 shadow-xl">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4">
@@ -170,6 +198,7 @@ export default function Replay({ activeWatchlist }) {
             {/* Slider */}
             <input
               type="range"
+              aria-label="Replay horizon"
               min="0"
               max={events.length - 1}
               value={currentIndex}
@@ -248,7 +277,7 @@ export default function Replay({ activeWatchlist }) {
             {/* Watchlist Snapshot & Calendar at Horizon */}
             <div className="lg:col-span-4 sticky top-24 space-y-6">
               <Calendar
-                onJumpToDate={handleJumpToDate}
+                onJumpToDate={handleSelectDate}
                 onSelectDate={handleSelectDate}
                 activeFilterDate={selectedDay}
                 onClearFilter={() => setSelectedDay(null)}
@@ -262,7 +291,7 @@ export default function Replay({ activeWatchlist }) {
                     {selectedDay ? "Day Snapshot Active" : "Replay Context"}
                   </span>
                   <h3 className="text-base font-bold text-white">
-                    {selectedDay ? formatSelectedDate(selectedDay) : "Watchlist State Snapshot"}
+                    {selectedDay ? formatSelectedDate(selectedDay) : "Watchlist Events"}
                   </h3>
                   <span className="text-xs text-[#8a8a8a]">
                     {selectedDay ? `${displayedEvents.length} events recorded on this date` : activeWatchlist?.name}
@@ -271,13 +300,6 @@ export default function Replay({ activeWatchlist }) {
 
               <div className="space-y-4">
                 <div className="bg-[#121212] border border-[#1c1c1c] rounded-xl p-3.5">
-                  <span className="text-[10px] uppercase font-mono text-[#8a8a8a] block">Aggregate Notional</span>
-                  <span className="text-xl font-mono font-bold text-white block mt-0.5">
-                    ₹{totalValue.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
-                  </span>
-                </div>
-
-                <div className="bg-[#121212] border border-[#1c1c1c] rounded-xl p-3.5">
                   <span className="text-[10px] uppercase font-mono text-[#8a8a8a] block">Mean Materiality</span>
                   <span className="text-xl font-mono font-bold text-[#32d583] block mt-0.5">
                     {avgScore} / 100
@@ -285,7 +307,7 @@ export default function Replay({ activeWatchlist }) {
                 </div>
 
                 <div className="bg-[#121212] border border-[#1c1c1c] rounded-xl p-3.5">
-                  <span className="text-[10px] uppercase font-mono text-[#8a8a8a] block">Events Reconstructed</span>
+                  <span className="text-[10px] uppercase font-mono text-[#8a8a8a] block">Events at Horizon</span>
                   <span className="text-xl font-mono font-bold text-white block mt-0.5">
                     {visibleEvents.length}
                   </span>

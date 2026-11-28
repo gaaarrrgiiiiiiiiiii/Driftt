@@ -9,11 +9,13 @@ export default function Login() {
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
+  const [demoPending, setDemoPending] = useState(false);
   const { login, register, demoLogin, loading, error } = useAuth();
   const navigate = useNavigate();
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (loading) return;
     try {
       if (isRegister) {
         await register(email, name, password);
@@ -27,11 +29,15 @@ export default function Login() {
   };
 
   const handleDemoClick = async () => {
+    if (loading) return;
+    setDemoPending(true);
     try {
       await demoLogin();
       navigate("/");
-    } catch (err) {
-      // Handled in hook
+    } catch {
+      // The auth provider exposes the error to the form.
+    } finally {
+      setDemoPending(false);
     }
   };
 
@@ -40,9 +46,6 @@ export default function Login() {
       <div className="max-w-md w-full bg-[#0d0d0d] border border-[#1f1f1f] rounded-3xl p-8 shadow-2xl relative z-10">
         {/* Brand header */}
         <div className="text-center mb-8">
-          <div className="inline-flex items-center justify-center w-12 h-12 rounded-xl bg-[#32d583]/10 border border-[#32d583]/30 text-[#32d583] font-bold text-2xl mb-3">
-            Δ
-          </div>
           <h1 className="text-2xl font-extrabold text-white tracking-tight">
             Driftt
           </h1>
@@ -53,21 +56,24 @@ export default function Login() {
 
         {/* 1-Click Demo Login */}
         <div className="mb-6 p-5 rounded-2xl bg-[#121212] border border-[#222222] text-center">
-          <span className="text-[10px] font-mono uppercase tracking-wider text-[#32d583] font-bold block mb-1">
-            Instant Evaluation Access
-          </span>
           <p className="text-xs text-[#8a8a8a] mb-4">
-            Pre-loaded with 5 core NSE tickers, Welford baselines, and ranked events.
+            Explore a sample watchlist, replay timeline, and portfolio chart.
           </p>
           <button
             type="button"
             onClick={handleDemoClick}
             disabled={loading}
+            aria-busy={demoPending}
             className="w-full bg-[#32d583] hover:bg-[#28b86e] text-black font-bold py-2.5 px-4 rounded-xl text-xs transition shadow-lg flex items-center justify-center gap-2 active:scale-98 disabled:opacity-50"
           >
             <BoltIcon sx={{ fontSize: 16 }} />
-            <span>One-Click Demo Login</span>
+            <span>{demoPending ? "Connecting to demo…" : "One-Click Demo Login"}</span>
           </button>
+          {demoPending && (
+            <p role="status" className="mt-2 text-xs text-[#8a8a8a]">
+              Waiting for the sign-in server. It may be starting up.
+            </p>
+          )}
         </div>
 
         <div className="flex items-center my-6">
@@ -79,7 +85,7 @@ export default function Login() {
         </div>
 
         {error && (
-          <div className="mb-4 p-3 rounded-xl bg-rose-950/30 border border-rose-900/50 text-rose-300 text-xs text-center font-mono">
+          <div role="alert" className="mb-4 p-3 rounded-xl bg-rose-950/30 border border-rose-900/50 text-rose-300 text-xs text-center font-mono">
             {error}
           </div>
         )}

@@ -6,7 +6,7 @@ import LogoutIcon from "@mui/icons-material/Logout";
 import BookmarkBorderIcon from "@mui/icons-material/BookmarkBorder";
 import ArrowForwardIcon from "@mui/icons-material/ArrowForward";
 
-export default function Navbar({ watchlists = [], activeWatchlist, onSelectWatchlist }) {
+export default function Navbar({ watchlists = [], activeWatchlist, onSelectWatchlist, market }) {
   const { isAuthenticated, userName, logout } = useAuth();
   const [isSigningOut, setIsSigningOut] = useState(false);
   const location = useLocation();
@@ -30,26 +30,15 @@ export default function Navbar({ watchlists = [], activeWatchlist, onSelectWatch
       <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
         {/* Left: Brand + Market Status */}
         <div className="flex items-center gap-4 shrink-0">
-          <Link to="/" className="flex items-center gap-2.5 group">
-            <div className="w-8 h-8 rounded-lg bg-[#32d583]/10 border border-[#32d583]/40 flex items-center justify-center text-[#32d583] font-bold text-lg group-hover:scale-105 transition">
-              Δ
-            </div>
-            <div>
-              <span className="font-bold text-white tracking-tight flex items-center gap-2 text-sm">
-                Driftt
-                <span className="text-[10px] uppercase font-mono px-1.5 py-0.5 rounded bg-[#171717] text-[#8a8a8a] border border-[#262626]">
-                  Groww Code 2026
-                </span>
-              </span>
-            </div>
-          </Link>
+          <Link to="/" className="text-sm font-bold tracking-tight text-white">Driftt</Link>
 
           {/* Market Status pill */}
           <div className="hidden lg:flex items-center gap-2 px-2.5 py-1 rounded-full bg-[#121212] border border-[#1f1f1f] text-[11px] text-[#8a8a8a]">
-            <span className="w-2 h-2 rounded-full bg-[#32d583] animate-pulse" />
-            <span className="text-white font-medium">Market Open</span>
-            <span>·</span>
-            <span>NSE 09:15–15:30 IST</span>
+            <span className={`w-2 h-2 rounded-full ${market?.market_open ? "bg-[#32d583]" : "bg-[#686868]"}`} />
+            <span className="text-white font-medium">
+              {market ? market.market_open ? "Market Open" : "Market Closed" : "Market status unavailable"}
+            </span>
+            {market?.market_session_ist && <span>· NSE {market.market_session_ist.join("–")} IST</span>}
           </div>
         </div>
 

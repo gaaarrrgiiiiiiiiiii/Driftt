@@ -33,19 +33,17 @@ services:
     depends_on:
       db:
         condition: service_healthy
-      redis:
-        condition: service_healthy
     ports:
       - "8000:8000"
     volumes:
       - ./backend:/app
       - ./seed:/app/seed
     healthcheck:
-      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/health/')\""]
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/health/ready')\""]
       interval: 5s
       timeout: 5s
       retries: 5
-      start_period: 10s
+      start_period: 90s
     restart: unless-stopped
 
   frontend:

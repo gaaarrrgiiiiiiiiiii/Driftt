@@ -158,11 +158,11 @@ pytest tests/ -v
 
 ## 🖥️ Key User Interface Capabilities
 
-1. **"Since You Left" Catchup Framing**: Summarizes unseen events since your personal cursor timestamp, with a one-click *"Mark all seen"* action.
+1. **"Since You Left" Catchup Framing**: Summarizes unseen events across date ranges at the current sensitivity. *"Mark all seen"* acknowledges the fetched catch-up window.
 2. **Noise Filter Sensitivity Knob**: Toggle between **Calm** ($\ge 60$), **Balanced** ($\ge 35$), and **Chattery** ($\ge 15$) to adapt to your current attention budget.
 3. **Inspect Materiality Math**: Click any event card to view the exact breakdown of Z-score, volume anomaly ratio, thesis bonus, and quality penalties.
 4. **Dual-Source Conflict Badge**: Visual warning displaying NSE price vs Yahoo price when third-party data sources diverge.
-5. **Timeline Replay Scrubber**: Drag through past sequence numbers to visually reconstruct how market events evolved throughout the trading day.
+5. **Timeline Replay Scrubber**: Start at the latest events for the watchlist's current symbols and load older pages to extend the timeline.
 6. **Market Hours Banner**: Live indicator showing NSE market session state (Asia/Kolkata) and ingestion scheduler status.
 
 ---
@@ -173,3 +173,63 @@ pytest tests/ -v
 * **Frontend**: React 18, Vite, Tailwind CSS, Axios, Lucide Icons.
 * **Storage & Caching**: PostgreSQL 15, Redis 7.
 * **Containerization**: Docker Compose (multi-stage builds with Nginx reverse proxy).
+
+### Feed, replay and manual sync API
+
+Watchlist-scoped requests require an authenticated owner. A missing or
+inaccessible watchlist returns 404.
+
+- `GET /feed/{watchlist_id}` returns up to 50 ranked events for the chosen
+  date range and sensitivity. `unseen_count` covers all dates at that
+  sensitivity. `seen_through_seq` is the cutoff for that catch-up count.
+- `POST /feed/{watchlist_id}/seen` takes
+  `{"through_seq": <seen_through_seq from GET>}`. The cutoff is a single
+  watchlist-wide sequence across sensitivities. Newer events remain unseen.
+  Ship the updated frontend with this API because the old bodyless call
+  returns 422. The explicit `reset-seen` route restores the cursor to zero.
+- `GET /replay/{watchlist_id}` keeps ascending history from `from_seq`.
+  Continue with the inclusive `next_from_seq` if it is present. With
+  `latest=true`, the response contains the newest 200 events, ordered
+  chronologically within the page. Continue backwards with
+  `latest=true&to_seq=<next_to_seq>`. A null continuation ends that direction.
+- `POST /feed/{watchlist_id}/sync-real` reports `synced`, `partial`,
+  `failed` or `empty` with `synced_symbols` and `failed_symbols`. Success
+  means the quote snapshot committed. Redis cache availability is independent.
+
+### NSE session calendar
+
+The app ships 2026 capital-market dates from NSE
+[CMTR/71775](https://nsearchives.nseindia.com/content/circulars/CMTR71775.pdf)
+and [CMTR/72260](https://nsearchives.nseindia.com/content/circulars/CMTR72260.pdf),
+plus the [Budget session](https://nsearchives.nseindia.com/content/circulars/CMTR72349.pdf)
+and [Muhurat session](https://nsearchives.nseindia.com/content/circulars/CMTR76941.pdf).
+The app-wide indicator describes the general continuous trading session.
+Instrument-specific auctions can have different hours.
+
+Set `NSE_EXTRA_HOLIDAYS` to a JSON array of ISO dates and
+`NSE_SPECIAL_SESSIONS` to a JSON object keyed by ISO date with an
+`["HH:MM", "HH:MM"]` opening and closing pair in IST. These settings allow
+configuration updates without a code change. Years without a bundled
+calendar use regular weekday hours plus these overrides and display the
+schedule as estimated.
+
+Live ingestion serializes appends in PostgreSQL so sequence order follows
+visibility. Run historical seed/backfill scripts with ingestion stopped.
+
+### Automatic collection and demo history
+
+The backend starts a collection attempt when it wakes, then polls each
+minute during the NSE session. PostgreSQL coordinates overlapping runs
+across API workers. The market calendar still controls which times count
+as open.
+
+The GitHub Actions market-hours workflow requests the public health
+endpoint every ten minutes on regular weekdays during the NSE session,
+starting at 09:17 IST. This lets Render wake the backend without a
+visitor. GitHub scheduled runs require this workflow on the default
+branch. They may be delayed. The health response confirms API startup,
+and the ingestion logs show whether quote providers supplied data.
+
+When a selected feed range is empty, the dashboard shows a short list
+of recorded events with their original dates and links to full replay.
+Those records remain separate from the filtered feed count.

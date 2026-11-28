@@ -1,59 +1,78 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import api from "../api/client";
 
 export function useFeed(watchlistId, sensitivity = "balanced", range = "today") {
-  const [events, setEvents] = useState([]);
-  const [lastSeq, setLastSeq] = useState(0);
-  const [unseenCount, setUnseenCount] = useState(0);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(null);
+  const scope = useMemo(
+    () => ({ active: false, read: null, marking: false }),
+    [watchlistId, sensitivity, range],
+  );
+  const [snapshot, setSnapshot] = useState(null);
+  const [busyScope, setBusyScope] = useState(null);
+  const [markingScope, setMarkingScope] = useState(null);
+  const [failure, setFailure] = useState(null);
 
   const fetchFeed = useCallback(async () => {
-    if (!watchlistId) return;
-    setLoading(true);
-    setError(null);
+    if (!watchlistId || !scope.active || scope.marking) return;
+    scope.read?.abort();
+    const request = new AbortController();
+    scope.read = request;
+    setBusyScope(scope);
+    setFailure(null);
+
     try {
-      const params = { sensitivity };
-      if (range) {
-        params.range = range;
-      }
-      const res = await api.get(`/feed/${watchlistId}`, { params });
-      setEvents(res.data.events || []);
-      setLastSeq(res.data.last_seq || 0);
-      setUnseenCount(res.data.unseen_count || 0);
-    } catch (err) {
-      setError("Failed to fetch feed events");
-      console.error(err);
+      const params = range ? { sensitivity, range } : { sensitivity };
+      const { data } = await api.get(`/feed/${watchlistId}`, { params, signal: request.signal });
+      if (!request.signal.aborted) setSnapshot({ scope, data });
+    } catch {
+      if (!request.signal.aborted) setFailure({ scope, message: "Could not load feed events." });
     } finally {
-      setLoading(false);
+      if (!request.signal.aborted) setBusyScope(null);
     }
-  }, [watchlistId, sensitivity, range]);
+  }, [watchlistId, sensitivity, range, scope]);
+
+  const data = snapshot?.scope === scope ? snapshot.data : null;
 
   const markSeen = async () => {
-    if (!watchlistId) return;
-    try {
-      const res = await api.post(`/feed/${watchlistId}/seen`);
-      setLastSeq(res.data.last_seen_seq);
-      setEvents([]);
-      setUnseenCount(0);
-    } catch (err) {
-      console.error("Failed to mark events as seen", err);
+    if (!scope.active || scope.marking || !data?.unseen_count) return;
+    if (data.seen_through_seq == null) {
+      setFailure({ scope, message: "Refresh the feed before marking events as seen." });
+      return;
     }
+    scope.marking = true;
+    scope.read?.abort();
+    setBusyScope(null);
+    setMarkingScope(scope);
+    setFailure(null);
+    let marked = false;
+    try {
+      await api.post(`/feed/${watchlistId}/seen`, { through_seq: data.seen_through_seq });
+      marked = true;
+    } catch {
+      if (scope.active) setFailure({ scope, message: "Could not mark events as seen." });
+    } finally {
+      scope.marking = false;
+      if (scope.active) setMarkingScope(null);
+    }
+    if (marked) await fetchFeed();
   };
 
   useEffect(() => {
+    scope.active = true;
     fetchFeed();
-    // Optional polling every 30s
-    const interval = setInterval(fetchFeed, 30000);
-    return () => clearInterval(interval);
-  }, [fetchFeed]);
+    const timer = setInterval(fetchFeed, 30000);
+    return () => {
+      scope.active = false;
+      scope.read?.abort();
+      clearInterval(timer);
+    };
+  }, [fetchFeed, scope]);
 
   return {
-    events,
-    lastSeq,
-    unseenCount,
-    loading,
-    error,
+    events: data?.events ?? [],
+    unseenCount: data?.unseen_count ?? 0,
+    loading: Boolean(watchlistId) && (busyScope === scope || (!data && failure?.scope !== scope)),
+    marking: markingScope === scope,
+    error: failure?.scope === scope ? failure.message : null,
     refetch: fetchFeed,
     markSeen,
   };

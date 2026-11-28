@@ -2,30 +2,37 @@ import { useState } from "react";
 import AddIcon from "@mui/icons-material/Add";
 import CloseIcon from "@mui/icons-material/Close";
 
-export default function ThesisForm({ onAdd, onCancel }) {
+export default function ThesisForm({ onAdd, onCancel, canTrackInvestment }) {
   const [symbol, setSymbol] = useState("");
-  const [thesisType, setThesisType] = useState("price_level");
+  const [thesisType, setThesisType] = useState("monitoring");
   const [thesisValue, setThesisValue] = useState("");
   const [thesisEntry, setThesisEntry] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [amount, setAmount] = useState("");
+  const [basis, setBasis] = useState("average_price");
+  const [basisValue, setBasisValue] = useState("");
+  const [error, setError] = useState("");
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!symbol.trim()) return;
     setSubmitting(true);
+    setError("");
     try {
       await onAdd(
         symbol.trim().toUpperCase(),
         thesisType,
-        thesisValue ? parseFloat(thesisValue) : null,
-        thesisEntry ? parseFloat(thesisEntry) : null
+        thesisType !== "monitoring" && thesisValue ? Number(thesisValue) : null,
+        thesisType === "pct_move" && thesisEntry ? Number(thesisEntry) : null,
+        canTrackInvestment && amount ? { amount, [basis]: basisValue } : null,
       );
       setSymbol("");
       setThesisValue("");
       setThesisEntry("");
       if (onCancel) onCancel();
     } catch (err) {
-      alert(err.message || "Failed to add stock");
+      const detail = err.response?.data?.detail;
+      setError(typeof detail === "string" ? detail : detail?.[0]?.msg || "Could not add the ticker. Try again.");
     } finally {
       setSubmitting(false);
     }
@@ -56,11 +63,12 @@ export default function ThesisForm({ onAdd, onCancel }) {
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>
-          <label className="text-[11px] font-mono text-[#8a8a8a] uppercase block mb-1.5 font-semibold">
+          <label htmlFor="watch-ticker" className="text-[11px] font-mono text-[#8a8a8a] uppercase block mb-1.5 font-semibold">
             Ticker Symbol (NSE / Yahoo)
           </label>
           <input
             type="text"
+            id="watch-ticker"
             required
             placeholder="e.g. RELIANCE.NS, TCS.NS"
             value={symbol}
@@ -138,12 +146,44 @@ export default function ThesisForm({ onAdd, onCancel }) {
         </div>
       )}
 
+      {canTrackInvestment && (
+        <fieldset className="space-y-3 border-t border-[#222222] pt-4">
+          <legend className="text-sm font-semibold text-white">Track an investment (optional)</legend>
+          <label className="block text-xs text-[#aaa]">
+            Approximate amount invested (₹)
+            <input type="number" min="0.01" step="0.01" value={amount}
+              onChange={(e) => setAmount(e.target.value)}
+              className="mt-1 block w-full rounded-lg border border-[#333] bg-[#121212] p-2.5 text-white" />
+          </label>
+          {amount && (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="text-xs text-[#aaa]">
+                Calculate from
+                <select value={basis} onChange={(e) => { setBasis(e.target.value); setBasisValue(""); }}
+                  className="mt-1 block w-full rounded-lg border border-[#333] bg-[#121212] p-2.5 text-white">
+                  <option value="average_price">Average purchase price</option>
+                  <option value="shares">Shares held</option>
+                </select>
+              </label>
+              <label className="text-xs text-[#aaa]">
+                {basis === "shares" ? "Shares held" : "Average purchase price per share (₹)"}
+                <input type="number" required min={basis === "shares" ? "0.000001" : "0.0001"}
+                  step={basis === "shares" ? "0.000001" : "0.0001"} value={basisValue}
+                  onChange={(e) => setBasisValue(e.target.value)}
+                  className="mt-1 block w-full rounded-lg border border-[#333] bg-[#121212] p-2.5 text-white" />
+              </label>
+            </div>
+          )}
+        </fieldset>
+      )}
+
+      {error && <p role="alert" className="text-sm text-rose-300">{error}</p>}
       <button
         type="submit"
         disabled={submitting}
         className="w-full bg-[#32d583] hover:bg-[#28b86e] text-black font-bold py-2.5 rounded-xl text-xs transition shadow disabled:opacity-50"
       >
-        {submitting ? "Calibrating Baselines..." : "Add to Watchlist"}
+        {submitting ? "Saving…" : "Add to Watchlist"}
       </button>
     </form>
   );

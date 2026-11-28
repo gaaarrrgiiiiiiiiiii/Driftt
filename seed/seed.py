@@ -91,8 +91,7 @@ async def main():
         ev_count = (await db.execute(select(func.count(Event.seq)))).scalar() or 0
 
     if ev_count >= 20 and not force:
-        print(f"ℹ️ Demo data already initialized ({ev_count} events present). Skipping seed to preserve state.")
-        print("💡 Use 'python seed/seed.py --force' to explicitly re-populate.")
+        await seed_month(watchlist.id)
         return
 
     # 5. Pull history and baselines
@@ -102,7 +101,7 @@ async def main():
 
     # 6. Inject full timeline from September 1, 2026 onwards
     print("⚡ Injecting ranked demo events and daily summaries from September 1, 2026 onwards...")
-    await seed_month()
+    await seed_month(watchlist.id)
 
     print("✅ Seed complete! You can login as demo@driftt.app / demo123 or click 'Demo Login'.")
 

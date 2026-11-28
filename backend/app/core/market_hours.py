@@ -1,37 +1,44 @@
-"""
-IST market hours check. NSE is open Mon–Fri 09:15–15:30 IST.
-Weekends and public holidays return False.
+"""NSE capital market continuous trading sessions in Asia/Kolkata."""
+from datetime import date, datetime, time
 
-Trade-off: holiday list is approximate and manually maintained.
-A production system would use an official NSE holiday API.
-This edge case is documented in the README trade-off log.
-"""
-from datetime import datetime, time
 import pytz
 
-IST = pytz.timezone("Asia/Kolkata")
-MARKET_OPEN  = time(9, 15)
-MARKET_CLOSE = time(15, 30)
+from app.config import settings
 
-# NSE holidays 2026 (approximate — extend as needed)
-NSE_HOLIDAYS_2026 = {
-    (2026, 1, 26),   # Republic Day
-    (2026, 3, 17),   # Holi
-    (2026, 4, 2),    # Ram Navami
-    (2026, 4, 14),   # Dr. Ambedkar Jayanti
-    (2026, 5, 1),    # Maharashtra Day
-    (2026, 8, 15),   # Independence Day
-    (2026, 10, 2),   # Gandhi Jayanti
-    (2026, 10, 24),  # Dussehra
-    (2026, 11, 5),   # Diwali Laxmi Pujan
-    (2026, 12, 25),  # Christmas
+IST = pytz.timezone("Asia/Kolkata")
+REGULAR_SESSION = (time(9, 15), time(15, 30))
+
+# NSE/CMTR/71775 and the January 15 amendment NSE/CMTR/72260.
+NSE_HOLIDAYS = {
+    2026: {
+        date(2026, 1, 15), date(2026, 1, 26), date(2026, 3, 3),
+        date(2026, 3, 26), date(2026, 3, 31), date(2026, 4, 3),
+        date(2026, 4, 14), date(2026, 5, 1), date(2026, 5, 28),
+        date(2026, 6, 26), date(2026, 9, 14), date(2026, 10, 2),
+        date(2026, 10, 20), date(2026, 11, 10), date(2026, 11, 24),
+        date(2026, 12, 25),
+    },
+}
+# NSE/CMTR/72349 (Budget) and NSE/CMTR/76941 (Muhurat).
+NSE_SPECIAL_SESSIONS = {
+    date(2026, 2, 1): REGULAR_SESSION,
+    date(2026, 11, 8): (time(14, 20), time(15, 30)),
 }
 
 
-def is_market_open() -> bool:
-    now = datetime.now(IST)
-    if now.weekday() >= 5:                                       # Sat / Sun
-        return False
-    if (now.year, now.month, now.day) in NSE_HOLIDAYS_2026:
-        return False
-    return MARKET_OPEN <= now.time() <= MARKET_CLOSE
+def market_schedule(day: date) -> tuple[time, time] | None:
+    if day in settings.nse_special_sessions:
+        return settings.nse_special_sessions[day]
+    if day in settings.nse_extra_holidays:
+        return None
+    if day in NSE_SPECIAL_SESSIONS:
+        return NSE_SPECIAL_SESSIONS[day]
+    if day.weekday() >= 5 or day in NSE_HOLIDAYS.get(day.year, ()):
+        return None
+    return REGULAR_SESSION
+
+
+def is_market_open(now: datetime | None = None) -> bool:
+    local = datetime.now(IST) if now is None else now.astimezone(IST)
+    session = market_schedule(local.date())
+    return session is not None and session[0] <= local.time() < session[1]

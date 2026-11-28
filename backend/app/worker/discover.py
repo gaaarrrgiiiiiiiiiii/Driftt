@@ -1,6 +1,7 @@
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
-from app.models.watchlist import Watchlist, WatchlistItem
+from sqlalchemy import select, union
+from app.models.position import Position
+from app.models.watchlist import WatchlistItem
 
 
 async def get_active_symbols(db: AsyncSession) -> list[str]:
@@ -9,8 +10,6 @@ async def get_active_symbols(db: AsyncSession) -> list[str]:
     Replaces any hardcoded symbol lists.
     """
     result = await db.execute(
-        select(WatchlistItem.symbol)
-        .join(Watchlist, WatchlistItem.watchlist_id == Watchlist.id)
-        .distinct()
+        union(select(WatchlistItem.symbol), select(Position.symbol))
     )
     return [row[0] for row in result.all()]

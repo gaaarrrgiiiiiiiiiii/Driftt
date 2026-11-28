@@ -25,7 +25,7 @@ async def fetch_quote(symbol: str, timeout: int = 8) -> Optional[dict]:
             r.raise_for_status()
             data = r.json()
             now_utc = datetime.now(timezone.utc)
-            data_age = 0
+            data_age = None
             # Attempt to parse lastUpdateTime e.g. "04-Sep-2026 15:30:00" in IST
             time_str = (
                 data.get("metadata", {}).get("lastUpdateTime")
@@ -39,12 +39,11 @@ async def fetch_quote(symbol: str, timeout: int = 8) -> Optional[dict]:
                     dt_ist = ist.localize(dt_ist)
                     data_age = max(0, int((now_utc - dt_ist.astimezone(timezone.utc)).total_seconds()))
                 except Exception:
-                    data_age = 0
+                    data_age = None
 
             # Extract price — try multiple known NSE response paths
             price = (
                 data.get("priceInfo", {}).get("lastPrice")
-                or data.get("priceInfo", {}).get("previousClose")
                 or data.get("metadata", {}).get("lastPrice")
             )
             if price is None:

@@ -1,10 +1,12 @@
 import logging
+from hmac import compare_digest
 from datetime import date, datetime, timezone, timedelta
 from typing import Optional
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from app.database import get_db
+from app.config import settings
 from app.models.summary import DailySummary
 from app.worker.daily_summary import generate_daily_summary
 
@@ -42,14 +44,20 @@ async def get_summary(
     }
 
 
-@router.post("/generate")
-@admin_router.post("/generate")
+def require_summary_admin(x_admin_token: str | None = Header(default=None)):
+    secret = settings.admin_api_token
+    if not secret or not x_admin_token or not compare_digest(x_admin_token.encode(), secret.get_secret_value().encode()):
+        raise HTTPException(status_code=403, detail="Summary generation requires admin access")
+
+
+@router.post("/generate", dependencies=[Depends(require_summary_admin)])
+@admin_router.post("/generate", dependencies=[Depends(require_summary_admin)])
 async def trigger_generate_summary(
     date: Optional[str] = Query(None),
     db: AsyncSession = Depends(get_db),
 ):
     """
-    Manual trigger for demo and testing (no auth required).
+    Authorized manual summary regeneration.
     Generates or regenerates daily summary for the given date (default today).
     """
     if date:
@@ -61,7 +69,8 @@ async def trigger_generate_summary(
         ist = timezone(timedelta(hours=5, minutes=30))
         target_date = datetime.now(ist).date()
 
-    await generate_daily_summary(target_date)
+    if not await generate_daily_summary(target_date):
+        raise HTTPException(status_code=503, detail="Could not generate the summary. Try again later.")
 
     result = await db.execute(
         select(DailySummary).where(DailySummary.date == target_date)

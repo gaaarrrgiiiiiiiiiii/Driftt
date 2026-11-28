@@ -1,13 +1,31 @@
+import { useState, useEffect, lazy, Suspense } from "react";
 import { BrowserRouter as Router, Routes, Route, Navigate } from "react-router-dom";
 import { useAuth, AuthProvider } from "./hooks/useAuth";
 import { useWatchlist } from "./hooks/useWatchlist";
 import Navbar from "./components/Navbar";
 import Login from "./pages/Login";
-import Feed from "./pages/Feed";
-import Watchlist from "./pages/Watchlist";
-import Replay from "./pages/Replay";
+import api from "./api/client";
+
+const Feed = lazy(() => import("./pages/Feed"));
+const Watchlist = lazy(() => import("./pages/Watchlist"));
+const Replay = lazy(() => import("./pages/Replay"));
 
 function ProtectedApp() {
+  const [market, setMarket] = useState(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    async function refresh() {
+      try {
+        const { data } = await api.get("/health/", { signal: controller.signal });
+        if (!controller.signal.aborted) setMarket(data);
+      } catch {
+        if (!controller.signal.aborted) setMarket(null);
+      }
+    }
+    refresh();
+    const interval = setInterval(refresh, 60000);
+    return () => { controller.abort(); clearInterval(interval); };
+  }, []);
   const {
     watchlists,
     activeWatchlist,
@@ -24,13 +42,17 @@ function ProtectedApp() {
         watchlists={watchlists}
         activeWatchlist={activeWatchlist}
         onSelectWatchlist={setActiveWatchlist}
+        market={market}
       />
       <main className="flex-1">
+        <Suspense fallback={<p role="status" className="p-6 text-sm text-[#aaa]">Loading page…</p>}>
         <Routes>
           <Route
             path="/"
             element={
               <Feed
+                key={activeWatchlist?.id}
+                market={market}
                 activeWatchlist={
                   activeWatchlist
                     ? { ...activeWatchlist, items, itemCount: items.length }
@@ -58,6 +80,7 @@ function ProtectedApp() {
           />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
+        </Suspense>
       </main>
       <footer className="border-t border-[#181818] py-6 text-center text-xs font-mono text-[#555555]">
         Driftt · Groww Code 2026 Build Challenge · Append-only, Materiality-Ranked Market Watchlist

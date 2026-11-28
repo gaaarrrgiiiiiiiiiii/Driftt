@@ -5,6 +5,8 @@ services:
     runtime: docker
     dockerContext: .
     dockerfilePath: backend/Dockerfile
+    healthCheckPath: /health/ready
+    autoDeployTrigger: checksPass
     plan: free
     envVars:
       - key: DATABASE_URL
@@ -33,6 +35,7 @@ services:
     runtime: docker
     dockerContext: .
     dockerfilePath: frontend/Dockerfile
+    autoDeployTrigger: checksPass
     plan: free
     envVars:
       - key: BACKEND_UPSTREAM

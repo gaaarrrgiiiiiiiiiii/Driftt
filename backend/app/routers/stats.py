@@ -1,10 +1,11 @@
+from uuid import UUID
 from typing import Optional, List
 from datetime import datetime, timezone, timedelta
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, desc, and_
 from app.database import get_db
-from app.core.deps import get_current_user
+from app.core.deps import get_current_user, require_watchlist_owner
 from app.models.user import User
 from app.models.event import Event
 from app.models.watchlist import Watchlist, WatchlistItem
@@ -17,6 +18,8 @@ def _get_range_start(range_param: Optional[str]) -> datetime:
     ist = timezone(timedelta(hours=5, minutes=30))
     now_ist = datetime.now(ist)
 
+    if range_param == "all":
+        return datetime.min.replace(tzinfo=timezone.utc)
     if range_param == "week":
         return now - timedelta(days=7)
     elif range_param == "month":
@@ -28,27 +31,35 @@ def _get_range_start(range_param: Optional[str]) -> datetime:
 
 async def _get_user_symbols(
     db: AsyncSession,
-    user_id,
-    watchlist_id: Optional[str] = None
+    user_id: UUID,
+    watchlist_id: Optional[UUID] = None
 ) -> List[str]:
-    if watchlist_id:
+    if watchlist_id is not None:
+        await require_watchlist_owner(db, user_id, watchlist_id)
         result = await db.execute(
             select(WatchlistItem.symbol).where(WatchlistItem.watchlist_id == watchlist_id)
         )
         return [r[0] for r in result.all()]
-    else:
-        result = await db.execute(
-            select(WatchlistItem.symbol)
-            .join(Watchlist, WatchlistItem.watchlist_id == Watchlist.id)
-            .where(Watchlist.user_id == user_id)
-        )
-        return [r[0] for r in result.all()]
+    result = await db.execute(
+        select(WatchlistItem.symbol)
+        .join(Watchlist, WatchlistItem.watchlist_id == Watchlist.id)
+        .where(Watchlist.user_id == user_id)
+    )
+    return [r[0] for r in result.all()]
+
+
+def _event_scope(user_id, watchlist_id):
+    owned = watchlist_id if watchlist_id is not None else select(Watchlist.id).where(
+        Watchlist.user_id == user_id,
+        Watchlist.id == Event.watchlist_id,
+    ).scalar_subquery()
+    return Event.visible_to_watchlist(owned)
 
 
 @router.get("/event-types")
 async def get_event_types_breakdown(
     range: Optional[str] = Query("today"),
-    watchlist_id: Optional[str] = Query(None),
+    watchlist_id: Optional[UUID] = Query(None),
     db: AsyncSession = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
@@ -63,6 +74,7 @@ async def get_event_types_breakdown(
         .where(
             and_(
                 Event.symbol.in_(symbols),
+                _event_scope(user.id, watchlist_id),
                 Event.occurred_at >= range_start,
             )
         )
@@ -76,7 +88,7 @@ async def get_event_types_breakdown(
 @router.get("/most-active")
 async def get_most_active_symbol(
     range: Optional[str] = Query("today"),
-    watchlist_id: Optional[str] = Query(None),
+    watchlist_id: Optional[UUID] = Query(None),
     db: AsyncSession = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
@@ -91,6 +103,7 @@ async def get_most_active_symbol(
         .where(
             and_(
                 Event.symbol.in_(symbols),
+                _event_scope(user.id, watchlist_id),
                 Event.occurred_at >= range_start,
             )
         )

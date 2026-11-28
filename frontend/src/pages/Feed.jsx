@@ -26,40 +26,35 @@ import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip } from "rec
 
 
 
-export default function Feed({ activeWatchlist }) {
+export default function Feed({ activeWatchlist, market }) {
   const [sensitivity, setSensitivity] = useState("balanced");
   const [range, setRange] = useState("today");
   const [syncing, setSyncing] = useState(false);
+  const [syncNotice, setSyncNotice] = useState(null);
   const [selectedEvent, setSelectedEvent] = useState(null);
   const [eventTypes, setEventTypes] = useState([]);
   const [mostActive, setMostActive] = useState(null);
-  const [marketOpen, setMarketOpen] = useState(null);
+  const [statsVersion, setStatsVersion] = useState(0);
   const [sparklineData, setSparklineData] = useState([]);
 
   const {
     events,
     loading,
     unseenCount,
+    marking,
+    error,
     refetch,
     markSeen,
   } = useFeed(activeWatchlist?.id, sensitivity, range);
 
-  // Fetch real market status on mount and every 60s
-  useEffect(() => {
-    const fetchMarket = () =>
-      api.get("/health/")
-        .then((res) => setMarketOpen(res.data?.market_open ?? null))
-        .catch(() => setMarketOpen(null));
-    fetchMarket();
-    const id = setInterval(fetchMarket, 60000);
-    return () => clearInterval(id);
-  }, []);
-
   // Fetch real sparkline data when watchlist or range changes
   useEffect(() => {
     if (!activeWatchlist?.id) return;
-    api.get(`/watchlist/${activeWatchlist.id}/sparklines?range=${range}`)
+    const controller = new AbortController();
+    setSparklineData([]);
+    api.get(`/watchlist/${activeWatchlist.id}/sparklines?range=${range}`, { signal: controller.signal })
       .then((res) => {
+        if (controller.signal.aborted) return;
         const all = Object.values(res.data || {}).flat();
         const sorted = all.sort((a, b) => new Date(a.occurred_at) - new Date(b.occurred_at));
         const buckets = sorted.map((d) => ({
@@ -68,34 +63,47 @@ export default function Feed({ activeWatchlist }) {
         }));
         setSparklineData(buckets.length > 0 ? buckets : []);
       })
-      .catch(() => setSparklineData([]));
-  }, [activeWatchlist?.id, range]);
+      .catch(() => { if (!controller.signal.aborted) setSparklineData([]); });
+    return () => controller.abort();
+  }, [activeWatchlist?.id, range, statsVersion]);
 
   useEffect(() => {
     if (!activeWatchlist?.id) return;
-    api.get(`/stats/event-types?range=${range}&watchlist_id=${activeWatchlist.id}`)
-      .then((res) => setEventTypes(res.data || []))
-      .catch((err) => console.error("Failed to load event types", err));
+    const controller = new AbortController();
+    const options = { signal: controller.signal };
+    setEventTypes([]);
+    setMostActive(null);
+    api.get(`/stats/event-types?range=${range}&watchlist_id=${activeWatchlist.id}`, options)
+      .then((res) => { if (!controller.signal.aborted) setEventTypes(res.data || []); })
+      .catch((err) => { if (!controller.signal.aborted) console.error("Failed to load event types", err); });
 
-    api.get(`/stats/most-active?range=${range}&watchlist_id=${activeWatchlist.id}`)
-      .then((res) => setMostActive(res.data))
-      .catch((err) => console.error("Failed to load most active", err));
-  }, [activeWatchlist?.id, range]);
+    api.get(`/stats/most-active?range=${range}&watchlist_id=${activeWatchlist.id}`, options)
+      .then((res) => { if (!controller.signal.aborted) setMostActive(res.data); })
+      .catch((err) => { if (!controller.signal.aborted) console.error("Failed to load most active", err); });
+    return () => controller.abort();
+  }, [activeWatchlist?.id, range, statsVersion]);
 
   const handleSyncReal = async () => {
     if (!activeWatchlist?.id || syncing) return;
+    const watchlistId = activeWatchlist.id;
     setSyncing(true);
+    setSyncNotice(null);
     try {
-      await api.post(`/feed/${activeWatchlist.id}/sync-real`);
+      const { data } = await api.post(`/feed/${watchlistId}/sync-real`, undefined, { timeout: 45000 });
+      const updated = data.synced_symbols?.length ?? 0;
+      const failed = data.failed_symbols?.join(", ");
+      const message = {
+        empty: "Add a symbol to this watchlist before syncing.",
+        failed: `No quotes could be synced. Failed: ${failed}.`,
+        partial: `Synced ${updated} symbols. Failed: ${failed}.`,
+        synced: `Synced ${updated} ${updated === 1 ? "symbol" : "symbols"}.`,
+      }[data.status] ?? "Quote sync did not return a result.";
+      setSyncNotice({ watchlistId, message });
+      if (updated === 0) return;
       await refetch();
-      const [etRes, maRes] = await Promise.all([
-        api.get(`/stats/event-types?range=${range}&watchlist_id=${activeWatchlist.id}`),
-        api.get(`/stats/most-active?range=${range}&watchlist_id=${activeWatchlist.id}`),
-      ]);
-      setEventTypes(etRes.data || []);
-      setMostActive(maRes.data);
-    } catch (err) {
-      console.error("Sync failed", err);
+      setStatsVersion((version) => version + 1);
+    } catch {
+      setSyncNotice({ watchlistId, message: "Could not sync quotes. Try again." });
     } finally {
       setSyncing(false);
     }
@@ -111,6 +119,7 @@ export default function Feed({ activeWatchlist }) {
     }
   };
 
+  const marketOpen = market?.market_open ?? null;
   const thesisTriggerCount = events.filter((e) => e.event_type === "thesis_crossed").length;
   const conflictCount = events.filter((e) => e.source_conflict).length;
 
@@ -124,9 +133,9 @@ export default function Feed({ activeWatchlist }) {
             {/* Row 1, Block 1: Context Hero (7 cols) */}
             <div className="md:col-span-7 h-full">
               <SinceYouLeft
-                eventCount={events.length}
+                eventCount={unseenCount}
                 onMarkSeen={markSeen}
-                loading={loading}
+                loading={loading || marking}
               />
             </div>
 
@@ -144,24 +153,25 @@ export default function Feed({ activeWatchlist }) {
                     sx={{ fontSize: 8, color: marketOpen === null ? "#8a8a8a" : marketOpen ? "#32d583" : "#f87171" }}
                   />
                   <span>
-                    {marketOpen === null ? "Checking…" : marketOpen ? "Market Open" : "Market Closed"}
+                    {marketOpen === null ? "Status unavailable" : marketOpen ? "Market Open" : "Market Closed"}
                   </span>
                 </span>
               </div>
 
               <div className="space-y-1 mb-4">
                 <span className="text-xl font-bold font-mono text-white block">
-                  09:15 — 15:30 IST
+                  {market?.market_session_ist
+                    ? `${market.market_session_ist.join(" – ")} IST`
+                    : market ? "No session scheduled" : "Schedule unavailable"}
                 </span>
                 <span className="text-xs text-[#8a8a8a]">
-                  Dual-Source Active · Yahoo Finance + NSE Public Endpoints
+                  Quote providers · Yahoo Finance and NSE
                 </span>
               </div>
 
-              <div className="flex items-center justify-between pt-3 border-t border-[#1c1c1c] text-xs">
-                <span className="text-[#8a8a8a]">Reconciliation Match:</span>
-                <span className="font-mono text-[#32d583] font-semibold">99.88% Data Match</span>
-              </div>
+              {market && !market.market_calendar_published && (
+                <p className="text-xs text-[#8a8a8a]">Estimated schedule for this year</p>
+              )}
             </div>
 
             {/* Row 2, Blocks 3-6: 4 Small KPI blocks (3 cols each) */}
@@ -180,7 +190,7 @@ export default function Feed({ activeWatchlist }) {
                 <LayersIcon sx={{ fontSize: 16, color: "#8a8a8a" }} />
               </div>
               <span className="text-2xl font-bold font-mono text-white block">
-                {activeWatchlist?.itemCount ?? activeWatchlist?.items?.length ?? 5}
+                {activeWatchlist?.itemCount ?? activeWatchlist?.items?.length ?? 0}
               </span>
               <span className="text-[11px] text-[#666666] mt-1 block">{activeWatchlist.name}</span>
             </div>
@@ -294,7 +304,7 @@ export default function Feed({ activeWatchlist }) {
                 Event Stream
               </span>
               <span className="text-xs font-mono px-2 py-0.5 rounded-full bg-[#171717] text-[#8a8a8a] border border-[#262626]">
-                {events.length} changes
+                {events.length} shown in this range
               </span>
               <RangeToggle value={range} onChange={setRange} />
             </div>
@@ -327,6 +337,11 @@ export default function Feed({ activeWatchlist }) {
             </div>
           </div>
 
+          {syncNotice?.watchlistId === activeWatchlist.id && (
+            <p className="mb-4 text-sm text-[#b0b0b0]" role="status">{syncNotice.message}</p>
+          )}
+          {error && <p className="mb-4 text-sm text-[#f87171]" role="alert">{error}</p>}
+
           {/* Main Content Layout: Stream List + Right-Side Event Inspector */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             {/* Event List (spans 7 cols when inspector open, 12 cols otherwise) */}
@@ -338,12 +353,13 @@ export default function Feed({ activeWatchlist }) {
                 </div>
               )}
 
-              {!loading && events.length === 0 && (
+              {!loading && !error && events.length === 0 && (
                 <QuietDayState
-                  watchedCount={activeWatchlist?.itemCount ?? activeWatchlist?.items?.length ?? 5}
+                  watchedCount={activeWatchlist?.itemCount ?? activeWatchlist?.items?.length ?? 0}
                   watchlistName={activeWatchlist?.name || "Watchlist"}
                   sensitivity={sensitivity}
                   onResetSeen={handleResetSeen}
+                  unseenCount={unseenCount}
                   onLowerThreshold={() => setSensitivity("chattery")}
                 />
               )}
@@ -362,7 +378,10 @@ export default function Feed({ activeWatchlist }) {
 
               {/* Embedded Historical Replay Scrubber */}
               <div className="mt-8">
-                <ReplaySlider watchlistId={activeWatchlist.id} />
+                <ReplaySlider
+                  watchlistId={activeWatchlist.id}
+                  showHistory={!loading && !error && events.length === 0}
+                />
               </div>
             </div>
 

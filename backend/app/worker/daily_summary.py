@@ -1,12 +1,13 @@
 import logging
 import httpx
-from datetime import date
-from sqlalchemy import select, cast, Date, func
+from datetime import date, datetime, time, timedelta
+from sqlalchemy import select, func
 from sqlalchemy.dialects.postgresql import insert
 from app.database import AsyncSessionLocal
 from app.models.event import Event
 from app.models.summary import DailySummary
 from app.config import settings
+from app.core.market_hours import IST
 
 logger = logging.getLogger(__name__)
 
@@ -63,27 +64,36 @@ async def _call_llm_summary(prompt: str) -> str:
     return ""
 
 
-async def generate_daily_summary(target_date: date) -> None:
+async def generate_daily_summary(target_date: date) -> bool:
     """
     Generate daily market summary for a specific calendar date.
     Isolated job: read-only against events, writes exclusively to daily_summaries.
-    Never raises exceptions — handles LLM or DB errors gracefully.
+    Returns whether the summary was saved.
     """
     async with AsyncSessionLocal() as db:
         try:
-            # Query: SELECT * FROM events WHERE occurred_at::date = :date
+            opens = IST.localize(datetime.combine(target_date, time.min))
+            next_day = IST.localize(datetime.combine(target_date + timedelta(days=1), time.min))
             result = await db.execute(
                 select(Event)
-                .where(cast(Event.occurred_at, Date) == target_date)
+                .where(
+                    Event.shared_market_event(),
+                    Event.occurred_at >= opens,
+                    Event.occurred_at < next_day,
+                )
                 .order_by(Event.materiality_score.desc())
             )
             events = result.scalars().all()
             event_count = len(events)
 
-            text = None
             if event_count == 0:
-                text = "Quiet day — nothing crossed your thresholds."
+                text = "No material market events were recorded."
             else:
+                top = events[0]
+                text = (
+                    f"{event_count} material market events were recorded. "
+                    f"The highest-ranked event was for {top.symbol.removesuffix('.NS')}."
+                )
                 prompt_lines = [
                     "You are a market analyst summarizing the day's market activity across an investor's watchlist.",
                     "Write ONE cohesive summary sentence or short paragraph (max 400 tokens) covering the most significant events.",
@@ -103,12 +113,11 @@ async def generate_daily_summary(target_date: date) -> None:
                 prompt = "\n".join(prompt_lines)
 
                 try:
-                    llm_result = await _call_llm_summary(prompt)
+                    llm_result = await _call_llm_summary(prompt) if settings.enable_llm else None
                     if llm_result:
                         text = llm_result
                 except Exception as llm_err:
                     logger.warning(f"Daily summary LLM call failed for {target_date}: {llm_err}")
-                    text = None
 
             # Upsert into daily_summaries (ON CONFLICT date DO UPDATE)
             stmt = insert(DailySummary).values(
@@ -128,20 +137,8 @@ async def generate_daily_summary(target_date: date) -> None:
             await db.execute(stmt)
             await db.commit()
             logger.info(f"Daily summary for {target_date} generated (events: {event_count}, has_text: {bool(text)})")
+            return True
 
-        except Exception as err:
-            logger.error(f"Error generating daily summary for {target_date}: {err}", exc_info=True)
-            # Never raise; on failure record text = None and best-effort count if possible
-            try:
-                await db.rollback()
-                fallback_stmt = insert(DailySummary).values(
-                    date=target_date,
-                    event_count=0,
-                    text=None,
-                    generated_at=func.now(),
-                )
-                fallback_stmt = fallback_stmt.on_conflict_do_nothing(index_elements=["date"])
-                await db.execute(fallback_stmt)
-                await db.commit()
-            except Exception:
-                pass
+        except Exception:
+            logger.exception("Error generating daily summary for %s", target_date)
+            return False

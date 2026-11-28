@@ -20,21 +20,28 @@ def verify_password(plain: str, hashed: str) -> bool:
     return bcrypt.checkpw(pwd_bytes, hashed_bytes)
 
 
-def create_token(user_id: str) -> str:
+def create_token(user_id: str, session_id: str | None = None) -> str:
     expire = datetime.now(timezone.utc) + timedelta(minutes=settings.jwt_expire_minutes)
+    claims = {"sub": user_id, "exp": expire}
+    if session_id:
+        claims["jti"] = session_id
     return jwt.encode(
-        {"sub": user_id, "exp": expire},
+        claims,
         settings.jwt_secret,
         algorithm="HS256",
     )
 
 
-def decode_token(token: str) -> str:
+def token_claims(token: str) -> dict:
     try:
         payload = jwt.decode(token, settings.jwt_secret, algorithms=["HS256"])
         user_id: str = payload.get("sub")
         if user_id is None:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
-        return user_id
+        return payload
     except JWTError:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
+
+
+def decode_token(token: str) -> str:
+    return token_claims(token)["sub"]

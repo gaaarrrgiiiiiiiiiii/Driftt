@@ -1,17 +1,18 @@
-from sqlalchemy import Column, BigInteger, String, Numeric, Boolean, DateTime, Text
+from sqlalchemy import Column, BigInteger, String, Numeric, Boolean, DateTime, Text, ForeignKey, and_, or_
+from sqlalchemy.dialects.postgresql import UUID
 from app.database import Base
 
 
 class Event(Base):
     """
     Append-only scored change events.
-    One row per (symbol, event_type) per IST calendar day (enforced by DB index).
-    Never UPDATE or DELETE rows.
+    Daily deduplication applies separately to market events and watchlist events.
     """
     __tablename__ = "events"
 
     seq = Column(BigInteger, primary_key=True, autoincrement=True)
     symbol = Column(String, nullable=False, index=True)
+    watchlist_id = Column(UUID(as_uuid=True), ForeignKey("watchlists.id", ondelete="CASCADE"))
     event_type = Column(String, nullable=False)
     # 'price_spike' | 'volume_surge' | 'volatility_breakout' | 'thesis_crossed'
 
@@ -34,8 +35,10 @@ class Event(Base):
     divergence_pct = Column(Numeric, nullable=True)
     preferred_source = Column(String, nullable=True)   # 'yahoo' | 'nse'
 
-    # Note: the daily dedup unique index
-    #   CREATE UNIQUE INDEX ix_events_symbol_type_day
-    #   ON events (symbol, event_type, DATE(occurred_at AT TIME ZONE 'Asia/Kolkata'));
-    # is added manually in the Alembic migration (Alembic cannot auto-generate
-    # functional indexes with AT TIME ZONE expressions).
+    @classmethod
+    def shared_market_event(cls):
+        return and_(cls.watchlist_id.is_(None), cls.event_type != "thesis_crossed")
+
+    @classmethod
+    def visible_to_watchlist(cls, watchlist_id):
+        return or_(cls.shared_market_event(), cls.watchlist_id == watchlist_id)

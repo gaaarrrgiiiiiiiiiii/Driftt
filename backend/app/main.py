@@ -3,7 +3,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.worker.scheduler import start_scheduler, stop_scheduler
 from app.config import settings
-from app.routers import auth, watchlist, feed, quotes, replay, health, stats, summaries
+from app.routers import auth, watchlist, feed, portfolio, quotes, replay, health, stats, summaries
 
 
 @asynccontextmanager
@@ -28,6 +28,7 @@ app.add_middleware(
 
 app.include_router(auth.router,      prefix="/auth",      tags=["auth"])
 app.include_router(watchlist.router, prefix="/watchlist",  tags=["watchlist"])
+app.include_router(portfolio.router, prefix="/portfolio", tags=["portfolio"])
 app.include_router(feed.router,      prefix="/feed",       tags=["feed"])
 app.include_router(quotes.router,    prefix="/quotes",     tags=["quotes"])
 app.include_router(replay.router,    prefix="/replay",     tags=["replay"])

@@ -7,12 +7,13 @@ from datetime import datetime, timezone, timedelta
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backend"))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from sqlalchemy import delete
+from sqlalchemy import select, update
+from sqlalchemy.dialects.postgresql import insert
+from app.config import settings
 from app.database import AsyncSessionLocal
 from app.models.event import Event
-from app.models.cursor import SeenCursor
-from app.models.summary import DailySummary
-from app.worker.daily_summary import generate_daily_summary
+from app.models.user import User
+from app.models.watchlist import Watchlist
 
 MONTH_EVENTS = [
     # --- September 1, 2026 (Tuesday) ---
@@ -389,29 +390,34 @@ MONTH_EVENTS = [
     },
 ]
 
-DAY_SUMMARIES = {
-    datetime(2026, 9, 1).date(): "ZOMATO led the opening session of September with a +3.19% volatility breakout on 3.4× volume, while HDFCBANK experienced elevated selling pressure (-1.62%, 2.2σ). RELIANCE and INFY recorded healthy buying interest.",
-    datetime(2026, 9, 2).date(): "IRCTC breached its thesis target at ₹945.00 (+2.72%) with surging institutional volume. TCS expanded volatility to ₹2,315.00 while HDFCBANK exhibited a 0.54% dual-source exchange price divergence.",
-    datetime(2026, 9, 3).date(): "RELIANCE crossed its critical ₹1,400 downside thesis support level to ₹1,396.00 (materiality floored to 95). ZOMATO extended weekly momentum with a +2.27% climb to ₹248.00.",
-    datetime(2026, 9, 4).date(): "Top movers IRCTC surged +4.80% on 2.9× volume and RELIANCE broke down further below thesis to ₹1,392.00. Total 6 material events recorded today across active watchlist assets.",
-    datetime(2026, 9, 5).date(): "RELIANCE sustained a downside thesis breach below ₹1,400 to ₹1,392.00 (materiality floored to 94). IRCTC recorded a 3.4σ volatility breakout to ₹964.15 on 2.9× volume, while HDFCBANK triggered dual-source conflict reconciliation.",
-}
-
-
-async def seed_month():
+async def seed_month(watchlist_id=None):
     print("🌱 Seeding events from September 1, 2026 onwards...")
 
     async with AsyncSessionLocal() as db:
-        # Clear existing events and cursors for clean demo state
-        await db.execute(delete(Event))
-        await db.execute(delete(SeenCursor))
-        await db.execute(delete(DailySummary))
-        await db.commit()
+        if watchlist_id is None:
+            watchlist_id = await db.scalar(select(Watchlist.id).join(User, User.id == Watchlist.user_id)
+                .where(User.email == settings.demo_user_email).order_by(Watchlist.created_at).limit(1))
+        if watchlist_id is None:
+            raise RuntimeError("Create the demo watchlist before seeding its events")
 
         # Insert all 27 events in chronological order
         for ev in MONTH_EVENTS:
-            event = Event(
+            matching_fixture = (
+                Event.symbol == ev["symbol"],
+                Event.event_type == ev["event_type"],
+                Event.occurred_at == ev["occurred_at"],
+                Event.explanation == ev.get("explanation"),
+            )
+            if await db.scalar(select(Event.seq).where(*matching_fixture, Event.watchlist_id == watchlist_id)):
+                continue
+            legacy = await db.scalar(update(Event).where(
+                *matching_fixture, Event.watchlist_id.is_(None)
+            ).values(watchlist_id=watchlist_id).returning(Event.seq))
+            if legacy is not None:
+                continue
+            event = insert(Event).values(
                 symbol=ev["symbol"],
+                watchlist_id=watchlist_id,
                 event_type=ev["event_type"],
                 materiality_score=ev["materiality_score"],
                 z_score=ev.get("z_score"),
@@ -427,21 +433,12 @@ async def seed_month():
                 divergence_pct=ev.get("divergence_pct"),
                 preferred_source=ev.get("preferred_source"),
             )
-            db.add(event)
+            await db.execute(event.on_conflict_do_nothing())
+
+        # Demo summaries are not mixed into the live market summary table.
         await db.commit()
 
-        # Insert daily summaries for each calendar day
-        for target_date, text in DAY_SUMMARIES.items():
-            ev_count = len([e for e in MONTH_EVENTS if e["occurred_at"].date() == target_date])
-            summary = DailySummary(
-                date=target_date,
-                event_count=ev_count,
-                text=text,
-            )
-            db.add(summary)
-        await db.commit()
-
-        print(f"✅ Successfully seeded {len(MONTH_EVENTS)} events and {len(DAY_SUMMARIES)} daily summaries from Sep 1, 2026!")
+        print(f"Demo timeline initialized with up to {len(MONTH_EVENTS)} events.")
 
 
 async def main():

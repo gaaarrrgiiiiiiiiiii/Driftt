@@ -25,7 +25,7 @@ export default function SinceYouLeft({ eventCount, onMarkSeen, loading }) {
           </h1>
           <div className="flex items-center gap-1.5 text-xs text-[#8a8a8a] mt-2">
             <ScheduleIcon sx={{ fontSize: 14, color: "#666666" }} />
-            <span>Since you last checked · Market state diffed against Welford baselines</span>
+            <span>Since you last checked, across all date ranges</span>
           </div>
         </div>
 
@@ -34,7 +34,7 @@ export default function SinceYouLeft({ eventCount, onMarkSeen, loading }) {
             onClick={onMarkSeen}
             disabled={loading}
             className="bg-[#171717] hover:bg-[#222222] border border-[#2a2a2a] text-white text-xs font-semibold px-4 py-2 rounded-xl transition flex items-center gap-2 self-start md:self-auto disabled:opacity-50 shrink-0"
-            title="Mark currently displayed events as seen"
+            title="Acknowledge the catch-up window across all date ranges"
           >
             <DoneAllIcon sx={{ fontSize: 16, color: "#32d583" }} />
             <span>Mark all seen</span>

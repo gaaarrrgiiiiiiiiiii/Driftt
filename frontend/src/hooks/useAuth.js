@@ -2,6 +2,18 @@ import React, { useState, useEffect, useContext, createContext } from "react";
 import api from "../api/client";
 
 const AuthContext = createContext(null);
+const AUTH_TIMEOUT_MS = 85_000;
+
+function authErrorMessage(error, fallback) {
+  if (error.code === "ECONNABORTED" || error.code === "ETIMEDOUT") {
+    return "The server is taking longer than expected. Please try again in a moment.";
+  }
+  if (!error.response || error.response.status >= 500) {
+    return "The sign-in service is temporarily unavailable. Please try again.";
+  }
+  const detail = error.response.data?.detail;
+  return typeof detail === "string" ? detail : fallback;
+}
 
 export function AuthProvider({ children }) {
   const [token, setToken] = useState(localStorage.getItem("driftt_token") || null);
@@ -38,11 +50,11 @@ export function AuthProvider({ children }) {
     setLoading(true);
     setError(null);
     try {
-      const res = await api.post("/auth/login", { email, password });
+      const res = await api.post("/auth/login", { email, password }, { timeout: AUTH_TIMEOUT_MS });
       saveAuth(res.data);
       return res.data;
     } catch (err) {
-      const msg = err.response?.data?.detail || "Invalid email or password";
+      const msg = authErrorMessage(err, "Invalid email or password");
       setError(msg);
       throw new Error(msg);
     } finally {
@@ -54,11 +66,11 @@ export function AuthProvider({ children }) {
     setLoading(true);
     setError(null);
     try {
-      const res = await api.post("/auth/register", { email, name, password });
+      const res = await api.post("/auth/register", { email, name, password }, { timeout: AUTH_TIMEOUT_MS });
       saveAuth(res.data);
       return res.data;
     } catch (err) {
-      const msg = err.response?.data?.detail || "Registration failed";
+      const msg = authErrorMessage(err, "Registration failed");
       setError(msg);
       throw new Error(msg);
     } finally {
@@ -70,11 +82,11 @@ export function AuthProvider({ children }) {
     setLoading(true);
     setError(null);
     try {
-      const res = await api.post("/auth/demo-login");
+      const res = await api.post("/auth/demo-login", undefined, { timeout: AUTH_TIMEOUT_MS });
       saveAuth(res.data);
       return res.data;
     } catch (err) {
-      const msg = err.response?.data?.detail || "Demo login failed";
+      const msg = authErrorMessage(err, "Demo login failed");
       setError(msg);
       throw new Error(msg);
     } finally {
