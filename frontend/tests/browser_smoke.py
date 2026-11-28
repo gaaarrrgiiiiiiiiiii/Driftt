@@ -10,7 +10,7 @@ def main():
     base_url = os.environ.get("DRIFTT_SMOKE_URL", "http://localhost:3000/")
     expect.set_options(timeout=15_000)
     with sync_playwright() as playwright:
-        browser = playwright.chromium.launch()
+        browser = playwright.chromium.launch(channel="chrome")
         context = browser.new_context(base_url=base_url, timezone_id="Asia/Kolkata")
         context.set_default_timeout(15_000)
         ready = context.request.get("/api/health/ready")
