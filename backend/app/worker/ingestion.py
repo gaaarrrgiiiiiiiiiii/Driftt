@@ -26,6 +26,7 @@ from app.engine.explain import generate_explanation
 from app.worker import yahoo, nse
 from app.worker.discover import get_active_symbols
 from app.core.market_hours import is_market_open
+from app.core.symbols import provider_symbol
 from app.config import settings
 import redis.asyncio as aioredis
 from redis.exceptions import RedisError
@@ -144,9 +145,10 @@ async def ingest_symbol(symbol: str) -> bool:
     async with AsyncSessionLocal() as db:
         try:
             # 1. Fetch concurrently from both sources
+            quote_symbol = provider_symbol(symbol)
             yahoo_result, nse_result = await asyncio.gather(
-                yahoo.fetch_quote(symbol),
-                nse.fetch_quote(symbol),
+                yahoo.fetch_quote(quote_symbol),
+                nse.fetch_quote(quote_symbol),
                 return_exceptions=True,
             )
             for provider, result in (("Yahoo", yahoo_result), ("NSE", nse_result)):

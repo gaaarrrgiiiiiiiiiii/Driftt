@@ -131,6 +131,12 @@ async def test_selected_provider_and_thesis_events_stay_scoped(monkeypatch):
             assert await ingestion.ingest_symbol(symbol)
             quote = (await client.get(f"/quotes/{symbol}", headers=owner)).json()
             assert quote["price"] == 112 and not quote["conflict"]
+
+            assert await ingestion.ingest_symbol("ZOMATO.NS")
+            ingestion.yahoo.fetch_quote.assert_awaited_with("ETERNAL.NS")
+            ingestion.nse.fetch_quote.assert_awaited_with("ETERNAL.NS")
+            renamed = (await client.get("/quotes/ZOMATO.NS", headers=owner)).json()
+            assert renamed["symbol"] == "ZOMATO.NS" and renamed["price"] == 112
         finally:
             await engine.dispose()
 

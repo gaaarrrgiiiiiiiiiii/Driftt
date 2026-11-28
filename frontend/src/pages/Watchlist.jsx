@@ -14,7 +14,8 @@ const COMPANY_NAMES = {
   "IRCTC": "Indian Railway Catering & Tourism",
   "HDFCBANK": "HDFC Bank Ltd",
   "TCS": "Tata Consultancy Services",
-  "ZOMATO": "Zomato Ltd",
+  "ZOMATO": "Eternal Ltd (formerly Zomato)",
+  "ETERNAL": "Eternal Ltd",
   "INFY": "Infosys Ltd",
 };
 

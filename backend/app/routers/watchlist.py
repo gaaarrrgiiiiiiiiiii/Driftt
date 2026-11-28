@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from app.config import settings
 from app.database import AsyncSessionLocal, get_db
 from app.core.deps import get_current_user, get_owned_watchlist_id
+from app.core.symbols import provider_symbol
 from app.models.user import User
 from app.models.watchlist import Watchlist, WatchlistItem
 from app.models.baseline import Baseline
@@ -75,7 +76,7 @@ async def backfill_baseline(symbol: str):
         async with AsyncSessionLocal() as db:
             if await db.get(Baseline, symbol) is not None:
                 return
-            history = await fetch_yahoo_history(symbol, days=30)
+            history = await fetch_yahoo_history(provider_symbol(symbol), days=30)
             if history:
                 baseline = build_baseline_from_history(symbol, history)
                 values = {column.name: getattr(baseline, column.name) for column in Baseline.__table__.columns}

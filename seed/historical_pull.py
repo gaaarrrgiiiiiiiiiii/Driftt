@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backend"))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from app.database import AsyncSessionLocal
+from app.core.symbols import provider_symbol
 from app.models.baseline import Baseline
 from app.models.snapshot import Snapshot
 from app.engine import welford
@@ -38,7 +39,7 @@ async def pull_history(symbols: list[str], days: int = 30) -> None:
             try:
                 async with httpx.AsyncClient(timeout=8) as client:
                     r = await client.get(
-                        YAHOO_CHART_URL.format(symbol=symbol),
+                        YAHOO_CHART_URL.format(symbol=provider_symbol(symbol)),
                         params={"range": "1mo", "interval": "1d"},
                         headers={"User-Agent": "Mozilla/5.0"},
                     )
