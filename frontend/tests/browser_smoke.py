@@ -48,7 +48,7 @@ def main():
         expect(holding_details).to_contain_text("₹14,000.00")
         expect(totals).to_contain_text("₹1,00,000.00")
         page.reload()
-        expect(page.get_by_text("Illustrative demo with sample prices.", exact=False)).to_be_visible()
+        expect(page.get_by_text("Illustrative demo with sample prices and investments.", exact=True)).to_be_visible()
 
         page.goto(urljoin(base_url, "replay"))
         expect(page.get_by_role("heading", name="Market Timeline Replay")).to_be_visible()
