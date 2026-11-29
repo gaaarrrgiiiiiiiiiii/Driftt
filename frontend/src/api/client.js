@@ -2,16 +2,17 @@ import axios from "axios";
 
 // Dynamic API URL resolution:
 // 1. Explicit VITE_API_URL environment variable if set
-// 2. Render cloud production: connect directly to driftt-backend.onrender.com
-// 3. Local Vite dev mode: connect to localhost:8000
-// 4. Default: relative "/api" for Docker Compose reverse proxy
+// 2. Hosted frontends use the canonical API to preserve its route paths.
+// 3. Local Vite dev mode connects to localhost:8000.
+// 4. Docker Compose uses its same-origin reverse proxy.
 const getApiBase = () => {
   const envUrl = import.meta.env.VITE_API_URL;
   if (envUrl && (envUrl.startsWith("http://") || envUrl.startsWith("https://"))) {
     return envUrl.replace(/\/+$/, "");
   }
   if (typeof window !== "undefined") {
-    if (window.location.hostname.includes("onrender.com")) {
+    const host = window.location.hostname;
+    if (host === "driftt-frontend.onrender.com" || host.endsWith(".vercel.app")) {
       return "https://driftt-backend.onrender.com";
     }
     if (window.location.port === "5173") {

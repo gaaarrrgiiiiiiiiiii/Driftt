@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import api from "../api/client";
+import { getISTDateString } from "../utils/time";
 import CalendarMonthIcon from "@mui/icons-material/CalendarMonth";
 import CloseIcon from "@mui/icons-material/Close";
 import FiberManualRecordIcon from "@mui/icons-material/FiberManualRecord";
@@ -7,6 +8,8 @@ import PlayArrowIcon from "@mui/icons-material/PlayArrow";
 import LayersIcon from "@mui/icons-material/Layers";
 
 const DAYS_OF_WEEK = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
+const monthLabel = new Intl.DateTimeFormat("en-IN", { month: "long", year: "numeric" });
+const dayLabel = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short" });
 
 export default function Calendar({
   onJumpToDate,
@@ -16,10 +19,12 @@ export default function Calendar({
   eventDates = [],
   selectedDate: externalSelectedDate,
 }) {
-  // Calendar defaulted to September 2026
-  const [currentYear] = useState(2026);
-  const [currentMonth] = useState(8); // 0-indexed: 8 = September
-  const [selectedDate, setSelectedDate] = useState(externalSelectedDate || "2026-09-04");
+  const today = getISTDateString(new Date());
+  const calendarDate = externalSelectedDate || today;
+  const [year, month] = calendarDate.split("-").map(Number);
+  const currentMonth = month - 1;
+  const currentYear = year;
+  const [selectedDate, setSelectedDate] = useState(calendarDate);
   const [summary, setSummary] = useState(null);
   const [loadingSummary, setLoadingSummary] = useState(false);
   const [showPopover, setShowPopover] = useState(false);
@@ -60,12 +65,10 @@ export default function Calendar({
     }
   };
 
-  // Generate calendar days for September 2026
-  // Sep 1, 2026 was Tuesday (day index 1 in Mo-Su)
-  const firstDayOfMonth = new Date(currentYear, currentMonth, 1).getDay(); // 0 is Sun, 2 is Tue
+  const firstDayOfMonth = new Date(currentYear, currentMonth, 1).getDay();
   // Adjust so Monday = 0, Sunday = 6
   const startOffset = (firstDayOfMonth + 6) % 7;
-  const daysInMonth = new Date(currentYear, currentMonth + 1, 0).getDate(); // 30 days in Sep
+  const daysInMonth = new Date(currentYear, currentMonth + 1, 0).getDate();
 
   const blanks = Array.from({ length: startOffset }, (_, i) => i);
   const monthDays = Array.from({ length: daysInMonth }, (_, i) => i + 1);
@@ -77,7 +80,7 @@ export default function Calendar({
         <div className="flex items-center gap-2">
           <CalendarMonthIcon sx={{ fontSize: 18, color: "#32d583" }} />
           <h3 className="text-sm font-mono font-bold uppercase tracking-wider text-white">
-            Daily Summaries · September 2026
+            Daily Summaries · {monthLabel.format(new Date(currentYear, currentMonth, 1))}
           </h3>
         </div>
         {activeFilterDate ? (
@@ -86,7 +89,7 @@ export default function Calendar({
             className="inline-flex items-center gap-1.5 text-[11px] font-mono text-[#32d583] bg-[#14281a] px-2.5 py-0.5 rounded-full border border-[#234d2c] hover:bg-[#1c3824] transition"
             title="Click to reset filter and view all events"
           >
-            <span>Filtering: {parseInt(activeFilterDate.slice(8), 10)} Sep</span>
+            <span>Filtering: {dayLabel.format(new Date(`${activeFilterDate}T12:00:00`))}</span>
             <CloseIcon sx={{ fontSize: 12 }} />
           </button>
         ) : (
@@ -121,7 +124,7 @@ export default function Calendar({
           const dateStr = `${currentYear}-${monthStr}-${dayStr}`;
           const isFilterActive = activeFilterDate === dateStr;
           const isSelected = selectedDate === dateStr;
-          const isToday = dateStr === "2026-09-04";
+          const isToday = dateStr === today;
           const hasEvents = eventDates.includes(dateStr);
           // Check weekend: (startOffset + day - 1) % 7 >= 5
           const dayOfWeek = (startOffset + day - 1) % 7;
@@ -161,7 +164,7 @@ export default function Calendar({
                 <span className="text-xs font-mono font-bold text-white uppercase tracking-wider">
                   Summary · {selectedDate}
                 </span>
-                {selectedDate === "2026-09-04" && (
+                {selectedDate === today && (
                   <span className="inline-flex items-center gap-1 text-[10px] font-mono px-2 py-0.5 rounded-full bg-[#171717] text-[#32d583] border border-[#262626]">
                     <FiberManualRecordIcon sx={{ fontSize: 6, color: "#32d583" }} />
                     <span>Today</span>

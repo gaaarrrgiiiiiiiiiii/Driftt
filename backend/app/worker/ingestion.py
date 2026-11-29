@@ -64,7 +64,7 @@ async def score_and_store_event(
     result: rec_engine.ReconcileResult,
     prev_close: float,
     baseline: Baseline,
-    fetched_at: datetime,
+    observed_at: datetime,
     data_age_seconds: int | None,
     volume: int,
     watchlist_id=None,
@@ -95,7 +95,7 @@ async def score_and_store_event(
         return None
 
     # The unique index allows one event per symbol, event type and IST day.
-    day_start = fetched_at.astimezone(IST).replace(hour=0, minute=0, second=0, microsecond=0)
+    day_start = observed_at.astimezone(IST).replace(hour=0, minute=0, second=0, microsecond=0)
     existing = await db.scalar(
         select(Event).where(
             Event.symbol == symbol,
@@ -124,7 +124,7 @@ async def score_and_store_event(
         volume_ratio=breakdown.volume_ratio,
         price_at_event=result.price,
         price_baseline=prev_close,
-        occurred_at=fetched_at,
+        occurred_at=observed_at,
         data_fresh=not is_stale,
         source_conflict=result.conflict,
         yahoo_price=result.yahoo_price if result.conflict else None,
@@ -211,7 +211,8 @@ async def ingest_symbol(symbol: str) -> bool:
 
             # 6. Session-level Welford update only on IST trading-date change
             today = ist_trading_date()
-            if prev_close is not None and observed_at.astimezone(IST).date() == today and baseline.last_session_date != today:
+            observed_today = observed_at.astimezone(IST).date() == today
+            if prev_close is not None and observed_today and baseline.last_session_date != today:
                 ret = (float(result.price) - float(prev_close)) / float(prev_close)
                 ws = welford.from_db(baseline.session_count, baseline.mean_return, baseline.m2_return)
                 ws = welford.update(ws, ret)
@@ -232,31 +233,30 @@ async def ingest_symbol(symbol: str) -> bool:
             db.add(baseline)
 
             created_event_seqs = []
-            if prev_close is not None:
+            if prev_close is not None and observed_today:
                 inputs = dict(
                     db=db,
                     symbol=symbol,
                     result=result,
                     prev_close=prev_close,
                     baseline=baseline,
-                    fetched_at=fetched_at,
+                    observed_at=observed_at,
                     data_age_seconds=data_age,
                     volume=vol,
                 )
                 created_event_seqs.append(await score_and_store_event(**inputs))
-                if observed_at and observed_at.astimezone(IST).date() == today:
-                    items = await db.scalars(select(WatchlistItem).where(
-                        WatchlistItem.symbol == symbol, WatchlistItem.thesis_value.is_not(None)
-                    ))
-                    for item in items:
-                        if thesis_engine.is_thesis_crossed(
-                            float(result.price), prev_close, item.thesis_type,
-                            float(item.thesis_value),
-                            float(item.thesis_entry) if item.thesis_entry else None,
-                        ):
-                            created_event_seqs.append(await score_and_store_event(
-                                **inputs, watchlist_id=item.watchlist_id
-                            ))
+                items = await db.scalars(select(WatchlistItem).where(
+                    WatchlistItem.symbol == symbol, WatchlistItem.thesis_value.is_not(None)
+                ))
+                for item in items:
+                    if thesis_engine.is_thesis_crossed(
+                        float(result.price), prev_close, item.thesis_type,
+                        float(item.thesis_value),
+                        float(item.thesis_entry) if item.thesis_entry else None,
+                    ):
+                        created_event_seqs.append(await score_and_store_event(
+                            **inputs, watchlist_id=item.watchlist_id
+                        ))
 
             await db.commit()
 

@@ -1,11 +1,12 @@
 import os
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
 from httpx import ASGITransport, AsyncClient
 from pydantic import SecretStr
+from sqlalchemy import select
 
 from app.config import settings
 
@@ -137,6 +138,20 @@ async def test_selected_provider_and_thesis_events_stay_scoped(monkeypatch):
             ingestion.nse.fetch_quote.assert_awaited_with("ETERNAL.NS")
             renamed = (await client.get("/quotes/ZOMATO.NS", headers=owner)).json()
             assert renamed["symbol"] == "ZOMATO.NS" and renamed["price"] == 112
+
+            stale_symbol = f"QA{uuid4().hex[:12].upper()}.NS"
+            async with AsyncSessionLocal() as db:
+                db.add(Baseline(symbol=stale_symbol, last_close=100, stddev_return=0.02))
+                await db.commit()
+            ingestion.yahoo.fetch_quote.return_value = {
+                "price": 150, "volume": 1000, "data_age_seconds": 86400,
+                "fetched_at": stamp,
+            }
+            assert await ingestion.ingest_symbol(stale_symbol)
+            async with AsyncSessionLocal() as db:
+                saved = await db.scalar(select(Snapshot).where(Snapshot.symbol == stale_symbol))
+                assert saved.observed_at == stamp - timedelta(days=1)
+                assert await db.scalar(select(Event).where(Event.symbol == stale_symbol)) is None
         finally:
             await engine.dispose()
 
@@ -146,8 +161,6 @@ async def test_demo_sessions_keep_independent_seen_cursors():
         try:
             from app.models.user import User
             from app.models.watchlist import Watchlist, WatchlistItem
-            from sqlalchemy import select
-
             tokens = []
             for _ in range(2):
                 response = await client.post("/auth/demo-login")

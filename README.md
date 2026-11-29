@@ -14,6 +14,30 @@
 
 ---
 
+## Driftt in action
+
+Open the live app and choose **One-Click Demo Login** to explore these screens. The portfolio uses illustrative prices and investments.
+
+### Overview dashboard
+
+See unseen watchlist changes, the current NSE session, and the number of events in the selected date range.
+
+![Driftt demo overview with the unseen event count, NSE market status, and watchlist metrics](docs/screenshots/dashboard.jpg)
+
+### Watchlist and portfolio
+
+See the combined investment total and switch holdings to inspect each ticker’s daily unrealized profit or loss.
+
+![Driftt demo portfolio with six holdings, ₹1 lakh invested, and a daily HDFC Bank profit and loss chart](docs/screenshots/portfolio.jpg)
+
+### Timeline replay
+
+Move the replay slider to revisit recorded market events at an earlier point in the timeline.
+
+![Driftt replay with a historical timestamp, step controls, and recorded events for several companies](docs/screenshots/replay.jpg)
+
+---
+
 ## ⚡ Quick Start (Zero-Friction One Command)
 
 ### 1. Launch Services
@@ -21,10 +45,11 @@ Ensure Docker is running, then execute:
 
 ```bash
 # Build and launch all services
+cp .env.example .env
 docker compose up --build
 ```
 
-> **Automated Orchestration**: On startup, the container automatically waits for PostgreSQL & Redis health checks, runs database migrations, and initializes the multi-day demo universe (Sep 1–Sep 5). Zero manual steps required!
+The backend waits for PostgreSQL, runs database migrations, and initializes the multi-day demo.
 
 ### 2. Open the Application
 Navigate to **`http://localhost:3000`** in your browser.
@@ -223,12 +248,12 @@ minute during the NSE session. PostgreSQL coordinates overlapping runs
 across API workers. The market calendar still controls which times count
 as open.
 
-The GitHub Actions market-hours workflow requests the public health
+The GitHub Actions market-hours workflow requests the public readiness
 endpoint every ten minutes on regular weekdays during the NSE session,
 starting at 09:17 IST. This lets Render wake the backend without a
 visitor. GitHub scheduled runs require this workflow on the default
-branch. They may be delayed. The health response confirms API startup,
-and the ingestion logs show whether quote providers supplied data.
+branch. They may be delayed. During an open session, the workflow checks
+that the API has collected a recent market observation.
 
 When a selected feed range is empty, the dashboard shows a short list
 of recorded events with their original dates and links to full replay.
